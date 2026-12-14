@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Auto LRC</title>
+<style>
+  :root {
+    --bg: #07060b; --text: #f4f1f8; --muted: rgba(244, 241, 248, .55);
+    --line: rgba(255, 255, 255, .12); --err: #ff8a8a; --warn: #ffc27a;
+    --grad: linear-gradient(90deg, #ff9a3c, #ff4d8d 55%, #8b5cf6);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); isolation: isolate;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+
+  /* ---- aurora background ---- */
+  .aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+  .aurora i { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; filter: blur(90px);
+    opacity: .55; animation: drift 24s ease-in-out infinite alternate; will-change: transform; }
+  .aurora i:nth-child(1) { top: -25%; left: -15%; background: radial-gradient(circle, #ff8a3d 0%, transparent 65%); }
+  .aurora i:nth-child(2) { top: 10%; right: -25%; background: radial-gradient(circle, #ff4d8d 0%, transparent 65%);
+    animation-duration: 30s; animation-delay: -8s; }
+  .aurora i:nth-child(3) { bottom: -35%; left: 10%; background: radial-gradient(circle, #8b5cf6 0%, transparent 65%);
+    animation-duration: 36s; animation-delay: -16s; }
+  @keyframes drift {
+    0%   { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+    50%  { transform: translate3d(8vw, -5vh, 0) scale(1.15) rotate(20deg); }
+    100% { transform: translate3d(-5vw, 6vh, 0) scale(.92) rotate(-10deg); }
+  }
+
+  /* ---- layout ---- */
+  main { max-width: 1040px; margin: 0 auto; padding: 36px 20px 72px; }
+  h1 { margin: 0 0 28px; font-size: clamp(34px, 7vw, 48px); font-weight: 900; letter-spacing: -0.04em; line-height: 1.05;
+    background: linear-gradient(100deg, #ffffff 10%, #ffb36b 42%, #ff6fa3 68%, #b79cff 96%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { position: relative; padding: 22px; border-radius: 20px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .03));
+    backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .08); }
+  .field { margin-bottom: 16px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  @media (max-width: 420px) {
+    .card { padding: 18px; }
+    .row { grid-template-columns: 1fr 1fr; }
+    .row > div:last-child { grid-column: 1 / -1; }
+  }
+
+  /* ---- type & controls ---- */
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; letter-spacing: .02em; }
+  .check { display: flex; gap: 10px; align-items: center; color: var(--text); font-size: 14px; font-weight: 500; margin: 0; }
+  .check input { width: auto; accent-color: #ff4d8d; }
+  input, select, textarea { width: 100%; background: rgba(0, 0, 0, .3); color: var(--text);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; outline: none;
+    transition: border-color .2s, box-shadow .2s; }
+  input:focus, select:focus, textarea:focus { border-color: rgba(255, 138, 61, .7); box-shadow: 0 0 0 3px rgba(255, 138, 61, .16); }
+  select { appearance: auto; }
+  textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  #lyrics { min-height: 320px; }
+  #lrc { min-height: 260px; }
+
+  button { position: relative; overflow: hidden; background: var(--grad); color: #fff; border: 0; border-radius: 999px;
+    padding: 11px 22px; font-family: system-ui, sans-serif; font-size: 15px; font-weight: 700; cursor: pointer;
+    box-shadow: 0 10px 30px -10px rgba(255, 77, 141, .6); transition: transform .15s, filter .2s; }
+  button:hover:not(:disabled) { filter: brightness(1.08) saturate(1.1); }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: rgba(255, 255, 255, .06); color: var(--text); border: 1px solid var(--line);
+    box-shadow: none; font-weight: 600; padding: 8px 14px; }
+  button.ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+
+  /* primary action: gradient pill with a sweep while processing */
+  #go { width: 100%; margin-top: 18px; padding: 15px; font-size: 16px; font-weight: 800; letter-spacing: .01em; }
+  #go::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transform: translateX(-100%);
+    background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%); }
+  #go.loading::after { opacity: 1; animation: sweep 1.3s ease-in-out infinite; }
+  #go.loading:disabled { opacity: .92; }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+  /* drop zone: shimmer sweep + pulsing glow on hover / dragover */
+  .drop { position: relative; overflow: hidden; display: grid; place-items: center; gap: 10px; min-height: 160px;
+    padding: 20px; text-align: center; cursor: pointer; color: var(--muted);
+    border: 1.5px dashed rgba(255, 255, 255, .2); border-radius: 16px; transition: border-color .2s, background .2s; }
+  .drop svg { width: 36px; height: 36px; }
+  .drop b { color: var(--text); font-size: 16px; font-weight: 700; }
+  .drop::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transform: translateX(-100%);
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .14) 50%, transparent 65%); }
+  .drop:hover, .drop.on { border-color: #ff8a3d; background: rgba(255, 138, 61, .05); color: var(--text); }
+  .drop:hover::after, .drop.on::after { opacity: 1; animation: sweep 1.6s ease-in-out infinite; }
+  .drop.on { animation: glow 1.8s ease-in-out infinite; }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(255, 138, 61, .10), 0 0 24px -6px rgba(255, 77, 141, .35); }
+    50%      { box-shadow: 0 0 0 6px rgba(255, 138, 61, .18), 0 0 40px -4px rgba(255, 77, 141, .6); }
+  }
+
+  /* log + skeleton placeholder */
+  #log { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: var(--muted);
+    white-space: pre-wrap; margin-top: 14px; min-height: 1.5em; }
+  #log .err { color: var(--err); } #log .warn { color: var(--warn); }
+  .skel { display: none; gap: 10px; margin-top: 14px; }
+  #form.busy .skel { display: grid; }
+  .skel i { display: block; height: 14px; border-radius: 999px; width: 100%;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .06) 0%, rgba(255, 255, 255, .18) 50%, rgba(255, 255, 255, .06) 100%);
+    background-size: 200% 100%; animation: shine 1.3s linear infinite; }
+  .skel i:nth-child(1) { width: 92%; }
+  .skel i:nth-child(2) { width: 70%; }
+  .skel i:nth-child(3) { width: 48%; }
+  @keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  /* ---- result ---- */
+  #result { display: none; margin-top: 18px; }
+  audio { width: 100%; margin-bottom: 14px; color-scheme: dark; }
+  #karaoke { height: 320px; overflow-y: auto; padding: 8px 4px; scroll-behavior: smooth; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+            mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent); }
+  #karaoke::-webkit-scrollbar { display: none; }
+  #karaoke p { margin: 0; padding: 8px 12px; border-radius: 12px; cursor: pointer; transform-origin: left center;
+    font-size: clamp(20px, 2.4vw, 26px); font-weight: 800; line-height: 1.25; letter-spacing: -0.01em;
+    color: rgba(255, 255, 255, .28); transition: color .35s, transform .35s, background .35s; }
+  #karaoke p:hover { background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .6); }
+  #karaoke p.past { color: rgba(255, 255, 255, .14); }
+  #karaoke p.now { color: #fff; transform: scale(1.03); text-shadow: 0 0 24px rgba(255, 138, 61, .35); }
+  #karaoke span { display: inline-block; min-width: 4.6em; font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px; font-weight: 500; opacity: .45; vertical-align: middle; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .bar .sp { flex: 1; }
+
+  /* ---- motion preferences ---- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important; scroll-behavior: auto !important; }
+    .aurora i { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<main>
+  <h1>Auto LRC</h1>
+
+  <form id="form" class="grid">
+    <div class="card">
+      <div class="field">
+        <label>Lagu</label>
+        <div class="drop" id="drop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <b>Drop lagu</b>
+        </div>
+        <input type="file" id="audio" accept="audio/*" hidden>
+      </div>
+      <div class="row field">
+        <div>
+          <label for="model">Model</label>
+          <select id="model">
+            <option>tiny</option><option>base</option><option>small</option>
+            <option selected>medium</option><option>large-v3</option>
+          </select>
+        </div>
+        <div>
+          <label for="lang">Bahasa</label>
+          <select id="lang">
+            <option value="en">English</option><option value="id">Indonesia</option>
+            <option value="ja">日本語</option><option value="ko">한국어</option>
+            <option value="ms">Melayu</option><option value="es">Español</option>
+          </select>
+        </div>
+        <div>
+          <label for="offset">Offset</label>
+          <input id="offset" type="number" step="0.05" value="0">
+        </div>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="demucs" checked> Pisah vokal</label>
+      </div>
+      <button id="go" type="submit">Sync</button>
+      <div id="log"></div>
+      <div class="skel" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+
+    <div class="card">
+      <label for="lyrics">Lirik</label>
+      <textarea id="lyrics" placeholder="Tempel lirik"></textarea>
+    </div>
+  </form>
+
+  <section id="result" class="grid">
+    <div class="card">
+      <audio id="player" controls aria-label="Preview"></audio>
+      <div id="karaoke"></div>
+    </div>
+    <div class="card">
+      <label for="lrc">Lrc</label>
+      <textarea id="lrc" spellcheck="false"></textarea>
+      <div class="bar">
+        <button class="ghost" type="button" data-shift="-0.1">−0.1s</button>
+        <button class="ghost" type="button" data-shift="0.1">+0.1s</button>
+        <span class="sp"></span>
+        <button type="button" id="dl">Download</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const drop = $("#drop"), audioIn = $("#audio"), logEl = $("#log");
+let file = null, fileName = "lagu", lines = [], cur = -1;
+
+function pick(f) {
+  if (!f) return;
+  file = f; fileName = f.name.replace(/\.[^.]+$/, "");
+  drop.innerHTML = `<b>${f.name.replace(/[<>&]/g, "")}</b><br>${(f.size / 1048576).toFixed(1)} MB`;
+  $("#player").src = URL.createObjectURL(f);
+}
+drop.onclick = () => audioIn.click();
+audioIn.onchange = () => pick(audioIn.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
+drop.ondragleave = () => drop.classList.remove("on");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); pick(e.dataTransfer.files[0]); };
+
+function showLog(msgs) {
+  logEl.innerHTML = "";
+  for (const m of msgs) {
+    const d = document.createElement("div");
+    d.textContent = m;
+    if (m.startsWith("❌")) d.className = "err"; else if (m.startsWith("⚠")) d.className = "warn";
+    logEl.appendChild(d);
+  }
+}
+
+// processing state: button sweep + skeleton bars
+function setBusy(on) {
+  $("#go").disabled = on;
+  $("#go").classList.toggle("loading", on);
+  $("#form").classList.toggle("busy", on);
+}
+
+const NO_SERVER = "❌ Server belum jalan. Jalankan `python app.py`, lalu buka http://127.0.0.1:5000 (jangan buka index.html langsung).";
+if (location.protocol === "file:") showLog([NO_SERVER]);
+
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  if (location.protocol === "file:") return showLog([NO_SERVER]);
+  if (!file) return showLog(["❌ Pilih file lagu dulu."]);
+  if (!$("#lyrics").value.trim()) return showLog(["❌ Liriknya masih kosong."]);
+  const fd = new FormData();
+  fd.append("audio", file);
+  fd.append("lyrics", $("#lyrics").value);
+  fd.append("model", $("#model").value);
+  fd.append("lang", $("#lang").value);
+  fd.append("offset", $("#offset").value);
+  fd.append("demucs", $("#demucs").checked ? "1" : "0");
+  setBusy(true);
+  showLog(["⬆️  Upload..."]);
+  try {
+    const r = await fetch("/api/jobs", { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    poll(j.id);
+  } catch (err) {
+    showLog([err instanceof TypeError ? NO_SERVER : "❌ " + err.message]); setBusy(false);
+  }
+};
+
+async function poll(id) {
+  const t0 = Date.now();
+  while (true) {
+    const j = await (await fetch(`/api/jobs/${id}`)).json();
+    const secs = Math.round((Date.now() - t0) / 1000);
+    showLog(j.status === "running" ? [...j.log, `… ${secs} detik`] : j.log);
+    if (j.status === "done") { setLrc(j.lrc); break; }
+    if (j.status === "error") break;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  setBusy(false);
+}
+
+// ---- LRC parsing / preview ----
+const TS = /^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/;
+const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60;
+  return `[${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}]`; };
+
+function parse(text) {
+  return text.split("\n").map(l => l.match(TS)).filter(Boolean)
+    .map(m => ({ t: +m[1] * 60 + +m[2], text: m[3] }));
+}
+
+function render() {
+  lines = parse($("#lrc").value);
+  const k = $("#karaoke"); k.innerHTML = "";
+  lines.forEach(l => {
+    const p = document.createElement("p");
+    const s = document.createElement("span"); s.textContent = fmt(l.t).slice(1, -1);
+    p.append(s, l.text || "♪");
+    p.onclick = () => { const a = $("#player"); a.currentTime = l.t; a.play(); };
+    k.appendChild(p);
+  });
+  mark();
+}
+
+function setLrc(text) {
+  $("#result").style.display = "grid";
+  $("#lrc").value = text;
+  render();
+  $("#result").scrollIntoView({ behavior: "smooth" });
+}
+
+// highlight current line; lines before it get the .past class
+function mark() {
+  const t = $("#player").currentTime;
+  let i = -1;
+  for (let n = 0; n < lines.length && lines[n].t <= t; n++) i = n;
+  const k = $("#karaoke"), ps = k.children;
+  for (let n = 0; n < ps.length; n++) {
+    ps[n].classList.toggle("now", n === i);
+    ps[n].classList.toggle("past", n < i);
+  }
+  if (i !== cur && ps[i]) {
+    k.scrollTop = ps[i].offsetTop - k.offsetTop - k.clientHeight / 2 + ps[i].clientHeight / 2;
+  }
+  cur = i;
+}
+
+$("#lrc").oninput = render;
+document.querySelectorAll("[data-shift]").forEach(b => b.onclick = () => {
+  const d = +b.dataset.shift;
+  $("#lrc").value = $("#lrc").value.split("\n")
+    .map(l => { const m = l.match(TS); return m ? fmt(+m[1] * 60 + +m[2] + d) + m[3] : l; }).join("\n");
+  render();
+});
+
+$("#player").ontimeupdate = mark;
+
+$("#dl").onclick = () => {
+  const blob = new Blob([$("#lrc").value], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = fileName + ".lrc"; a.click();
+};
+</script>
+</body>
+</html>
